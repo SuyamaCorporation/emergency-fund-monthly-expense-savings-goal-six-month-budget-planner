@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>緊急資金 貯金目標 プランナー</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+</head>
+<body class="bg-gray-900 text-white min-h-screen">
+<div class="max-w-4xl mx-auto px-4 py-6">
+  <h1 class="text-3xl font-bold text-emerald-400 mb-1">🏦 緊急資金 貯金目標プランナー</h1>
+  <p class="text-gray-400 mb-6 text-sm">月次生活費・現在の貯金・積立額から目標達成月を推定</p>
+
+  <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+    <!-- Input -->
+    <div>
+      <div class="bg-gray-800 rounded-xl p-5 mb-5" role="region" aria-label="入力フォーム">
+        <h2 class="text-lg font-semibold text-emerald-300 mb-4">生活費・貯金の設定</h2>
+        <div class="space-y-4">
+          <div>
+            <label class="text-sm text-gray-400 block mb-1" for="monthly-expense">月次生活費 (円)</label>
+            <input id="monthly-expense" type="number" value="250000" min="0" step="1000"
+              class="w-full bg-gray-700 rounded px-3 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-400"
+              oninput="calculate()">
+          </div>
+          <div>
+            <label class="text-sm text-gray-400 block mb-1" for="current-savings">現在の貯金残高 (円)</label>
+            <input id="current-savings" type="number" value="500000" min="0" step="10000"
+              class="w-full bg-gray-700 rounded px-3 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-400"
+              oninput="calculate()">
+          </div>
+          <div>
+            <label class="text-sm text-gray-400 block mb-1" for="monthly-savings">月次積立予定額 (円)</label>
+            <input id="monthly-savings" type="number" value="50000" min="0" step="1000"
+              class="w-full bg-gray-700 rounded px-3 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-400"
+              oninput="calculate()">
+          </div>
+          <div>
+            <label class="text-sm text-gray-400 block mb-1" for="interest-rate">想定年利 (%)</label>
+            <div class="flex items-center gap-2">
+              <input id="interest-rate" type="range" min="0" max="2" step="0.1" value="0.5"
+                class="flex-1 accent-emerald-400"
+                oninput="document.getElementById('rate-val').textContent = this.value; calculate()">
+              <span id="rate-val" class="text-emerald-300 font-bold w-8">0.5</span>
+              <span class="text-gray-400 text-sm">%</span>
+            </div>
+            <div class="flex justify-between text-xs text-gray-500 mt-0.5">
+              <span>0% (普通口座)</span><span>1%</span><span>2% (高利)</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Goals -->
+      <div class="bg-gray-800 rounded-xl p-5" role="region" aria-label="目標達成予測">
+        <h2 class="text-lg font-semibold text-emerald-300 mb-4">目標達成予測</h2>
+        <div id="goals-display" class="space-y-4"></div>
+      </div>
+    </div>
+
+    <!-- Chart -->
+    <div>
+      <div class="bg-gray-800 rounded-xl p-5 mb-5" role="region" aria-label="貯金残高推移グラフ">
+        <h2 class="text-lg font-semibold text-emerald-300 mb-4">貯金残高推移グラフ</h2>
+        <canvas id="savings-chart" aria-label="貯金推移" role="img"></canvas>
+      </div>
+
+      <!-- Interest effect -->
+      <div class="bg-gray-800 rounded-xl p-5" role="region" aria-label="利息効果">
+        <h2 class="text-lg font-semibold text-emerald-300 mb-4">💡 利息効果の目安（1年）</h2>
+        <div id="interest-breakdown" class="text-sm space-y-2"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+let savingsChart = null;
+
+function fmt(n) {
+  return '¥' + Math.round(n).toLocaleString('ja-JP');
+}
+
+function calculate() {
+  const expense = parseFloat(document.getElementById('monthly-expense').value) || 0;
+  const current = parseFloat(document.getElementById('current-savings').value) || 0;
+  const monthly = parseFloat(document.getElementById('monthly-savings').value) || 0;
+  const annualRate = parseFloat(document.getElementById('interest-rate').value) / 100;
+  const monthlyRate = annualRate / 12;
+
+  const target3 = expense * 3;
+  const target6 = expense * 6;
+
+  // Calculate months to reach each target
+  function monthsToTarget(target) {
+    if (current >= target) return 0;
+    if (monthly <= 0) return Infinity;
+    // With compound interest
+    let balance = current;
+    for (let m = 1; m <= 600; m++) {
+      balance = balance * (1 + monthlyRate) + monthly;
+      if (balance >= target) return m;
+    }
+    return Infinity;
+  }
+
+  const months3 = monthsToTarget(target3);
+  const months6 = monthsToTarget(target6);
+
+  function formatMonths(m) {
+    if (m === 0) return '達成済み！';
+    if (!isFinite(m)) return '月次積立額を増やしてください';
+    const y = Math.floor(m / 12);
+    const mo = m % 12;
+    const parts = [];
+    if (y > 0) parts.push(`${y}年`);
+    if (mo > 0) parts.push(`${mo}ヶ月`);
+    return parts.join('') + '後';
+  }
+
+  function targetDate(m) {
+    if (!isFinite(m) || m === 0) return '';
+    const d = new Date();
+    d.setMonth(d.getMonth() + m);
+    return d.toLocaleDateString('ja-JP', { year: 'numeric', month: 'long' });
+  }
+
+  document.getElementById('goals-display').innerHTML = ` // xss-ok: 数値のみ(fmt(target3), fmt(target6), formatMonths(), targetDate()はロケール日付文字列)
+    <div class="bg-blue-900 rounded-xl p-4">
+      <div class="flex justify-between mb-2">
+        <span class="font-semibold text-blue-200">3ヶ月分の緊急資金</span>
+        <span class="font-bold text-blue-300">${fmt(target3)}</span>
+      </div>
+      <div class="text-sm text-gray-300">達成まで: <span class="text-yellow-300 font-bold">${formatMonths(months3)}</span></div>
+      ${targetDate(months3) ? `<div class="text-xs text-gray-400 mt-1">目標: ${targetDate(months3)}</div>` : ''}
+      <div class="mt-2">
+        <div class="w-full bg-blue-800 rounded-full h-2">
+          <div class="h-2 rounded-full bg-blue-400" style="width:${Math.min(100, (current/target3)*100).toFixed(1)}%"></div>
+        </div>
+        <div class="text-xs text-gray-400 mt-0.5">${Math.min(100, (current/target3*100)).toFixed(1)}% 達成</div>
+      </div>
+    </div>
+    <div class="bg-emerald-900 rounded-xl p-4">
+      <div class="flex justify-between mb-2">
+        <span class="font-semibold text-emerald-200">6ヶ月分の緊急資金</span>
+        <span class="font-bold text-emerald-300">${fmt(target6)}</span>
+      </div>
+      <div class="text-sm text-gray-300">達成まで: <span class="text-yellow-300 font-bold">${formatMonths(months6)}</span></div>
+      ${targetDate(months6) ? `<div class="text-xs text-gray-400 mt-1">目標: ${targetDate(months6)}</div>` : ''}
+      <div class="mt-2">
+        <div class="w-full bg-emerald-800 rounded-full h-2">
+          <div class="h-2 rounded-full bg-emerald-400" style="width:${Math.min(100, (current/target6)*100).toFixed(1)}%"></div>
+        </div>
+        <div class="text-xs text-gray-400 mt-0.5">${Math.min(100, (current/target6*100)).toFixed(1)}% 達成</div>
+      </div>
+    </div>
+  `;
+
+  // Savings chart (24 months)
+  const labels = [];
+  const data = [];
+  const target3Line = [];
+  const target6Line = [];
+  let balance = current;
+  const today = new Date();
+  for (let m = 0; m <= 24; m++) {
+    const d = new Date(today);
+    d.setMonth(today.getMonth() + m);
+    labels.push(d.toLocaleDateString('ja-JP', { year: '2-digit', month: 'short' }));
+    data.push(Math.round(balance));
+    target3Line.push(Math.round(target3));
+    target6Line.push(Math.round(target6));
+    balance = balance * (1 + monthlyRate) + monthly;
+  }
+
+  const ctx = document.getElementById('savings-chart').getContext('2d');
+  if (savingsChart) savingsChart.destroy();
+  savingsChart = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [
+        { label: '貯金残高', data, borderColor: '#34d399', backgroundColor: 'rgba(52,211,153,0.1)', tension: 0.3, pointRadius: 2 },
+        { label: '3ヶ月目標', data: target3Line, borderColor: '#60a5fa', borderDash: [5,3], pointRadius: 0, backgroundColor: 'transparent' },
+        { label: '6ヶ月目標', data: target6Line, borderColor: '#f59e0b', borderDash: [5,3], pointRadius: 0, backgroundColor: 'transparent' },
+      ]
+    },
+    options: {
+      responsive: true,
+      plugins: {
+        legend: { labels: { color: '#d1d5db', font: { size: 11 } } },
+        tooltip: { callbacks: { label: c => `${c.dataset.label}: ¥${c.parsed.y.toLocaleString('ja-JP')}` } }
+      },
+      scales: {
+        x: { ticks: { color: '#9ca3af', maxTicksLimit: 8 }, grid: { color: '#374151' } },
+        y: { ticks: { color: '#9ca3af', callback: v => '¥' + (v / 10000).toFixed(0) + '万' }, grid: { color: '#374151' } }
+      }
+    }
+  });
+
+  // Interest breakdown
+  const interestRates = [0.001, 0.1, 0.5, 1.0, 2.0];
+  document.getElementById('interest-breakdown').innerHTML = interestRates.map(r => { // xss-ok: 数値のみ(r, fmt(annualInterest))
+    const annualInterest = current * (r / 100);
+    return `<div class="flex justify-between items-center border-b border-gray-700 py-1.5">
+      <span class="text-gray-400">年利 ${r}%</span>
+      <span class="text-emerald-300 font-mono">+${fmt(annualInterest)} / 年</span>
+    </div>`;
+  }).join('');
+}
+
+calculate();
+</script>
+</body>
+</html>
